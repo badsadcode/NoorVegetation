@@ -1,0 +1,7 @@
+{
+  "name": "noorveg-render",
+  "private": true,
+  "type": "module",
+  "description": "Headless contact sheets and close-ups of generated plants (three.js in Chromium).",
+  "dependencies": { "three": "0.170.0" }
+}

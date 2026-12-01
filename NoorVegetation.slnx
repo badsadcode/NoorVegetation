@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NoorVegetation.Cli/NoorVegetation.Cli.csproj" />
+    <Project Path="src/NoorVegetation.Core/NoorVegetation.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NoorVegetation.Tests/NoorVegetation.Tests.csproj" />
+  </Folder>
+</Solution>
