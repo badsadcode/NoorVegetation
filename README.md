@@ -35,6 +35,21 @@ dry-season straw.
 
 ![Seasons](docs/images/seasons.png)
 
+## Try it in the browser
+
+```bash
+dotnet run --project src/NoorVegetation.Cli -- serve          # opens http://localhost:5173
+```
+
+A local viewer (three.js is bundled, so it works offline) with every option from the CLI: species, seed (with ◀ ▶ 🎲 and the
+arrow keys / `R`), season, mode, style, age, density, height, and **per-stage rerolls** (change only the shape, foliage or
+colours). Look at LOD0–2, wireframe, collision pieces and markers (harvest points, canopy, waterline), a 1.75 m figure for
+scale, and **six seeds side by side**. The wind slider drives the exported sway data (`TEXCOORD_1`) in a vertex shader, so you
+see exactly what a game shader would get; the sun slider and ground (grass, sand, snow, water) help judge the shading.
+The panel shows size, per-LOD triangle counts, validation, materials and markers. Export a `.glb`, a `.zip` of everything,
+a PNG, the recipe JSON, or a link that reproduces the exact plant (it lives in the page address). `--port` and `--no-open`
+are available. It only listens on localhost.
+
 ## Quick start
 
 ```bash

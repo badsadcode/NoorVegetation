@@ -19,6 +19,7 @@ internal static class Program
           gallery  --count 4                     every species (or --category / --species a,b), several seeds each
           recipe   <file.recipe.json>            rebuild a plant from its recipe
           textures --out dir                     write the foliage atlas and bark tile as PNGs (greyscale + alpha; tinted by material colour)
+          serve    --port 5173                   local web interface: 3D viewer with every option, wind, LODs, collision, downloads
           stress   --count 500                   generate and validate lots of random plants, report failures and timings
 
         Options
@@ -53,6 +54,7 @@ internal static class Program
                 "recipe" => FromRecipe(opts),
                 "stress" => Stress(opts),
                 "textures" => Textures(opts),
+                "serve" => Server.Run(opts),
                 _ => Fail($"Unknown command '{cmd}'.\n\n{Usage}"),
             };
         }
@@ -90,7 +92,7 @@ internal static class Program
         return 0;
     }
 
-    private static Recipe RecipeFrom(Options o, string? species = null, ulong? seed = null)
+    internal static Recipe RecipeFrom(Options o, string? species = null, ulong? seed = null)
     {
         var r = new Recipe
         {
@@ -267,6 +269,14 @@ internal sealed class Options
             }
             else o.Positional.Add(args[i]);
         }
+        return o;
+    }
+
+    public static Options FromQuery(System.Collections.Specialized.NameValueCollection q)
+    {
+        var o = new Options();
+        foreach (var k in q.AllKeys.OfType<string>())
+            if (!string.IsNullOrWhiteSpace(q[k])) o._values[k] = q[k]!;
         return o;
     }
 
