@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -67,13 +66,7 @@ internal static class Server
         switch (route)
         {
             case "species":
-                Json(ctx, new
-                {
-                    version = PlantGenerator.Version,
-                    seasons = Seasons.All,
-                    categories = Registry.Categories,
-                    species = Registry.All.Select(s => new { id = s.Id, category = s.Category, name = s.Display, min = s.MinHeight, max = s.MaxHeight, habitat = s.Habitat, deciduous = s.Deciduous, description = s.Description }),
-                });
+                Send(ctx, 200, "application/json", Encoding.UTF8.GetBytes(PlantApi.CatalogJson()));
                 break;
             case "glb":
             {
@@ -89,34 +82,13 @@ internal static class Server
                 break;
             }
             case "info":
-            {
-                var plant = Make(opts);
-                var rep = PlantValidator.Validate(plant);
-                Json(ctx, new
-                {
-                    name = plant.Name,
-                    recipe = PlantFiles.RecipeObject(plant.Recipe),
-                    metadata = PlantFiles.Metadata(plant, rep),
-                    validation = new { status = rep.Status, issues = rep.Issues, metrics = rep.Metrics },
-                    resolved = new { height = plant.Plan.Height, age = plant.Plan.Age, density = plant.Plan.Density },
-                });
+                Send(ctx, 200, "application/json", Encoding.UTF8.GetBytes(PlantApi.InfoJson(Make(opts))));
                 break;
-            }
             case "zip":
             {
                 var plant = Make(opts);
-                var tmp = Path.Combine(Path.GetTempPath(), "noorveg_" + Guid.NewGuid().ToString("N"));
-                try
-                {
-                    PlantFiles.Write(plant, tmp, true, externalTextures: opts.Has("external"));
-                    using var ms = new MemoryStream();
-                    using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
-                        foreach (var f in Directory.GetFiles(tmp))
-                            zip.CreateEntryFromFile(f, Path.GetFileName(f));
-                    ctx.Response.AddHeader("Content-Disposition", $"attachment; filename=\"{plant.Name}.zip\"");
-                    Send(ctx, 200, "application/zip", ms.ToArray());
-                }
-                finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+                ctx.Response.AddHeader("Content-Disposition", $"attachment; filename=\"{plant.Name}.zip\"");
+                Send(ctx, 200, "application/zip", PlantApi.ZipFiles(plant));
                 break;
             }
             default:
@@ -126,9 +98,6 @@ internal static class Server
     }
 
     private static Plant Make(Options o) => PlantGenerator.Generate(Program.RecipeFrom(o));
-
-    private static void Json(HttpListenerContext ctx, object value)
-        => Send(ctx, 200, "application/json", JsonSerializer.SerializeToUtf8Bytes(value, PlantFiles.Json));
 
     private static readonly Dictionary<string, string> Mime = new(StringComparer.OrdinalIgnoreCase)
     {

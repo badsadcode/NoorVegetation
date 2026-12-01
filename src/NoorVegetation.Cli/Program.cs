@@ -93,29 +93,7 @@ internal static class Program
     }
 
     internal static Recipe RecipeFrom(Options o, string? species = null, ulong? seed = null)
-    {
-        var r = new Recipe
-        {
-            Species = species ?? o.Get("species") ?? "oak",
-            Seed = seed ?? o.GetU64("seed", 1),
-            Season = o.Get("season") ?? "summer",
-            Style = o.Get("style") ?? "lowpoly",
-            Mode = o.Get("mode") ?? "cards",
-            Height = o.GetF("height", 0f),
-            Age = o.Get("age") ?? "auto",
-            Density = o.Get("density") ?? "auto",
-            Name = o.Get("name"),
-        };
-        if (o.Get("stage-seed") is { } ss)
-            foreach (var part in ss.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                var kv = part.Split('=');
-                if (kv.Length != 2 || !PlantGenerator.Stages.Contains(kv[0]) || !ulong.TryParse(kv[1], out var v))
-                    throw new ArgumentException($"Bad --stage-seed '{part}'. Use stage=number with stage one of {string.Join(", ", PlantGenerator.Stages)}.");
-                r.StageSeeds[kv[0]] = v;
-            }
-        return r;
-    }
+        => PlantApi.RecipeFrom(o.Get, species, seed);
 
     private static string Summary(Plant p, ValidationReport rep)
     {

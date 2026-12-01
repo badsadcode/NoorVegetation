@@ -163,14 +163,13 @@ function setSun() {
 }
 
 // ── state ↔ query ──────────────────────────────────────────────────────────────────────────────
-function query(offset = 0, lod) {
+function query(offset = 0) {
   const p = new URLSearchParams();
   p.set('species', $('species').value); p.set('seed', String(+$('seed').value + offset));
   for (const k of ['season', 'mode', 'style', 'age', 'density']) p.set(k, $(k).value);
   if (!$('hauto').checked) p.set('height', $('height').value);
   const st = ['plan', 'structure', 'foliage', 'look'].filter(k => $('s_' + k).value !== '').map(k => `${k}=${$('s_' + k).value}`).join(',');
   if (st) p.set('stage-seed', st);
-  if (lod !== undefined) p.set('lod', lod);
   return p;
 }
 const lodNow = () => +document.querySelector('input[name=lod]:checked').value;
@@ -185,14 +184,40 @@ function restoreHash() {
 
 // ── loading ────────────────────────────────────────────────────────────────────────────────────
 const toast = t => { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.opacity = 0, 1400); };
-async function getJson(url) { const r = await fetch(url); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j; }
-async function parseGlb(url) {
-  const r = await fetch(url);
-  if (r.status === 204) return null;
-  if (!r.ok) throw new Error((await r.json()).error ?? 'request failed');
-  const buf = await r.arrayBuffer();
-  return new Promise((ok, bad) => loader.parse(buf, './', ok, bad));
+const parse = buf => new Promise((ok, bad) => loader.parse(buf, './', ok, bad));
+let backend = null;
+
+// The generator runs in the browser as WebAssembly when ./framework exists (the published site); otherwise the page talks
+// to the local `noorveg serve` HTTP API.
+async function makeBackend() {
+  try {
+    const { dotnet } = await import('./framework/dotnet.js');
+    const runtime = await dotnet.create();
+    const api = (await runtime.getAssemblyExports('NoorVegetation.Web')).NoorVegetation.Web.Api;
+    const copy = u8 => u8.slice().buffer;
+    return {
+      kind: 'wasm',
+      catalog: async () => JSON.parse(api.Catalog()),
+      info: async q => JSON.parse(api.Info(q)),
+      glb: async (q, lod) => copy(api.Glb(q, lod)),
+      collision: async q => { const b = api.Collision(q); return b.length ? copy(b) : null; },
+      zip: async q => api.Zip(q).slice(),
+    };
+  } catch (e) {
+    console.info('WebAssembly generator not available, using the local server API', e?.message ?? e);
+  }
+  const jget = async url => { const r = await fetch(url); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j; };
+  const bget = async url => { const r = await fetch(url); if (r.status === 204) return null; if (!r.ok) throw new Error((await r.json()).error ?? 'request failed'); return r.arrayBuffer(); };
+  return {
+    kind: 'server',
+    catalog: () => jget('/api/species'),
+    info: q => jget('/api/info?' + q),
+    glb: (q, lod) => bget(`/api/glb?${q}&lod=${lod}`),
+    collision: q => bget('/api/collision?' + q),
+    zip: async q => new Uint8Array(await bget('/api/zip?' + q)),
+  };
 }
+const glbOf = async (q, lod) => parse(await backend.glb(q.toString(), lod));
 
 function prepare(gltf) {
   const root = gltf.scene;
@@ -211,8 +236,9 @@ const kindColour = { base: 0xffffff, canopy: 0x66ccff, shelter: 0x4488ff, harves
 async function load() {
   const token = ++loadToken; $('err').textContent = '';
   try {
-    const mainQ = query(0, lodNow());
-    const [inf, glb, col] = await Promise.all([getJson('/api/info?' + query()), parseGlb('/api/glb?' + mainQ), parseGlb('/api/collision?' + query())]);
+    const q0 = query().toString();
+    const [inf, glb, colBuf] = await Promise.all([backend.info(q0), glbOf(query(), lodNow()), backend.collision(q0)]);
+    const col = colBuf ? await parse(colBuf) : null;
     if (token !== loadToken) return;
     info = inf;
     plants.clear(); overlays.clear();
@@ -222,7 +248,7 @@ async function load() {
     const extra = [];
     if ($('variants').checked) {
       const gap = Math.max(size.x, size.z, 1) * 1.2;
-      const others = await Promise.all([1, 2, 3, 4, 5].map(i => parseGlb('/api/glb?' + query(i, lodNow()))));
+      const others = await Promise.all([1, 2, 3, 4, 5].map(i => glbOf(query(i), lodNow())));
       if (token !== loadToken) return;
       main.position.x = -gap * 2.5;
       others.forEach((g, i) => { const r = prepare(g); r.position.x = -gap * 2.5 + gap * (i + 1); plants.add(r); extra.push(r); });
@@ -238,7 +264,7 @@ async function load() {
     bb.setFromObject(plants); fitShadow(bb); setSun();
     if (lastSpecies !== $('species').value || $('variants').dataset.last !== String($('variants').checked)) frame(bb);
     lastSpecies = $('species').value; $('variants').dataset.last = String($('variants').checked);
-    $('hud').textContent = `${info.name} · ${info.metadata.season} · ${info.metadata.mode} · LOD${lodNow()}`;
+    $('hud').textContent = `${info.name} · ${info.metadata.season} · ${info.metadata.mode} · LOD${lodNow()} · ${backend.kind === 'wasm' ? 'in-browser' : 'local server'}`;
     saveHash();
   } catch (e) { if (token === loadToken) $('err').textContent = e.message; }
 }
@@ -310,7 +336,9 @@ function describe() {
 }
 
 async function init() {
-  catalog = await getJson('/api/species');
+  $('hud').textContent = 'loading generator…';
+  backend = await makeBackend();
+  catalog = await backend.catalog();
   $('ver').textContent = 'v' + catalog.version;
   $('species').innerHTML = catalog.categories.map(c => `<optgroup label="${c}">${catalog.species.filter(s => s.category === c).map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</optgroup>`).join('');
   $('season').innerHTML = catalog.seasons.map(s => `<option>${s}</option>`).join(''); $('season').value = 'summer';
@@ -323,8 +351,8 @@ async function init() {
   $('prev').onclick = () => seedBy(-1); $('next').onclick = () => seedBy(1);
   $('rnd').onclick = () => { $('seed').value = Math.floor(Math.random() * 99999); load(); };
   addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return; if (e.key === 'ArrowRight') seedBy(1); else if (e.key === 'ArrowLeft') seedBy(-1); else if (e.key.toLowerCase() === 'r') $('rnd').click(); });
-  $('dlglb').onclick = () => download('/api/glb?' + query(0, 0), info.name + '.glb');
-  $('dlzip').onclick = () => download('/api/zip?' + query() + '&external=1', info.name + '.zip');
+  $('dlglb').onclick = async () => save(new Uint8Array(await backend.glb(query().toString(), 0)), info.name + '.glb', 'model/gltf-binary');
+  $('dlzip').onclick = async () => save(await backend.zip(query().toString()), info.name + '.zip', 'application/zip');
   $('shot').onclick = () => { renderer.render(scene, camera); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = info.name + '.png'; a.click(); }); };
   $('copyrecipe').onclick = async () => { await navigator.clipboard.writeText(JSON.stringify(info.recipe, null, 2)); toast('recipe copied'); };
   $('copylink').onclick = async () => { saveHash(); await navigator.clipboard.writeText(location.href); toast('link copied'); };
@@ -332,7 +360,7 @@ async function init() {
   loop();
 }
 function applyViewAndSave() { applyView(); saveHash(); }
-function download(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; a.click(); }
+function save(bytes, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 const clock = new THREE.Clock();
 function loop() {

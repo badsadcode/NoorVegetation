@@ -423,6 +423,7 @@ public static class Prims
         var s = (radii.X + radii.Z) * 0.5f * size * (1f + 0.3f * c.Lod);
         var m = c.Mesh;
         var safe = Vector3.Max(radii, new Vector3(1e-3f));
+        Span<int> idx = stackalloc int[4];
         for (var i = 0; i < n; i++)
         {
             var y = 1f - 2f * (i + 0.5f) / n;
@@ -440,7 +441,6 @@ public static class Prims
             var baseP = pos - up * half * 0.45f;
             Span<Vector3> corner = [baseP - side * half, baseP + side * half, baseP + side * half + up * s, baseP - side * half + up * s];
             Span<Vector2> uv = [Atlas.Uv(tile, 0, 0), Atlas.Uv(tile, 1, 0), Atlas.Uv(tile, 1, 1), Atlas.Uv(tile, 0, 1)];
-            Span<int> idx = stackalloc int[4];
             for (var k = 0; k < 4; k++)
             {
                 var p = corner[k];

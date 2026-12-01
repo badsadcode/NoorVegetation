@@ -37,18 +37,30 @@ dry-season straw.
 
 ## Try it in the browser
 
+The viewer is a static page: the generator is compiled to WebAssembly (`src/NoorVegetation.Web`) and runs **in your
+browser**, like BadShip's Shipyard. No server, nothing to install.
+
 ```bash
-dotnet run --project src/NoorVegetation.Cli -- serve          # opens http://localhost:5173
+tools/site/build.sh                      # needs the .NET 10 SDK + `dotnet workload install wasm-tools`
+cd out/site && python3 -m http.server    # any static web server works (it must serve .wasm as application/wasm)
 ```
 
-A local viewer (three.js is bundled, so it works offline) with every option from the CLI: species, seed (with ◀ ▶ 🎲 and the
-arrow keys / `R`), season, mode, style, age, density, height, and **per-stage rerolls** (change only the shape, foliage or
-colours). Look at LOD0–2, wireframe, collision pieces and markers (harvest points, canopy, waterline), a 1.75 m figure for
-scale, and **six seeds side by side**. The wind slider drives the exported sway data (`TEXCOORD_1`) in a vertex shader, so you
-see exactly what a game shader would get; the sun slider and ground (grass, sand, snow, water) help judge the shading.
-The panel shows size, per-LOD triangle counts, validation, materials and markers. Export a `.glb`, a `.zip` of everything,
-a PNG, the recipe JSON, or a link that reproduces the exact plant (it lives in the page address). `--port` and `--no-open`
-are available. It only listens on localhost.
+**GitHub Pages.** `.github/workflows/pages.yml` runs the tests, builds the site and publishes it on every push to `main`.
+One-time setup: repository **Settings → Pages → Source: GitHub Actions**. Other branches only build and test.
+
+**Without WebAssembly** (quick iteration on the generator) there is a tiny local server that serves the same page and
+generates natively: `dotnet run --project src/NoorVegetation.Cli -- serve` (`--port`, `--no-open`; localhost only).
+
+What the page does: every option from the CLI (species, seed with ◀ ▶ 🎲 and the arrow keys / `R`, season, mode, style, age,
+density, height) and **per-stage rerolls** (change only the shape, foliage or colours). Look at LOD0–2, wireframe,
+collision pieces and markers (harvest points, canopy, waterline), a 1.75 m figure for scale, and **six seeds side by
+side**. The wind slider drives the exported sway data (`TEXCOORD_1`) in a vertex shader, so you see what a game shader would
+get; the sun slider and ground (grass, sand, snow, water) help judge shading. The panel shows size, per-LOD triangle counts,
+validation, materials and markers. Export a `.glb`, a `.zip` of everything, a PNG, the recipe JSON, or a link that
+reproduces the exact plant (it lives in the page address).
+
+The WebAssembly build makes the same plants as the native one: identical structure and triangle counts, positions within
+about 2 micrometres (different math libraries differ in the last float bit), so the bytes are not guaranteed identical.
 
 ## Quick start
 
