@@ -88,6 +88,11 @@ public static class Kit
             radii[i] = r0 * (1f - t * (1f - s.TipRadius)) * (1f + flare);
             d = Vector3.Normalize(d + RandUnit(r) * wob + new Vector3(0, s.Up - s.Down * t, 0));
             cur += d * step;
+            if (level > 0)
+            {
+                var floor = 0.02f + r0 * (1f - MathF.Min(1f, t + 1f / n) * (1f - s.TipRadius)); // centre line stays a radius above ground
+                if (cur.Y < floor) { cur.Y = floor; d.Y = MathF.Max(d.Y, 0f); }
+            } // a low limb rests on the ground, it does not dig in
         }
 
         var lvl = Math.Min(level, s.Count.Length - 1);
@@ -136,6 +141,13 @@ public static class Kit
         var phase = f.Range(0, 1);
         var maxLod = r >= maxR * 0.6f ? 2 : r >= maxR * 0.3f ? 1 : 0;
         if (maxLod == 2 && (seed & 3) == 0) maxLod = 1; // a quarter of the big lumps drop out at LOD2 (the rest grow to cover)
+        if (p.Cards && role is "leaf" or "needle")
+        {
+            var cnt = Math.Clamp((int)MathF.Round(6f + 5f * r / MathF.Max(maxR, 1e-3f)), 6, 11);
+            b.Cards(part, role, role == "leaf" ? Texture.Atlas.Leaf : Texture.Atlas.Needle, pos, radii, rot, cnt, seed,
+                Col.Tint(f, 0.1f) * bright, phase, maxLod, floorY, size: role == "leaf" ? 2.0f : 1.8f, ao: ao);
+            return;
+        }
         b.Blob(part, role, pos, radii, rot, detail, jitter, seed, Col.Tint(f, 0.1f) * bright, phase, maxLod, floorY, ao: ao);
     }
 

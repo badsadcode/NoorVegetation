@@ -27,7 +27,10 @@ public static class GlbWriter
     private const int ArrayBuffer = 34962, ElementArrayBuffer = 34963;
     private const int Float = 5126, UnsignedInt = 5125, UnsignedShort = 5123;
 
-    public static byte[] WritePlant(Plant plant, int lod = 0, bool markers = true)
+    /// <summary>The shared texture files written next to the GLBs when textures are not embedded.</summary>
+    public static string TextureFile(string name) => name == "bark" ? "bark_tile.png" : "foliage_atlas.png";
+
+    public static byte[] WritePlant(Plant plant, int lod = 0, bool markers = true, bool embedTextures = true)
     {
         var mesh = plant.Lods[lod];
         var root = new GlbNode
@@ -64,7 +67,7 @@ public static class GlbWriter
                 });
             root.Children.Add(holder);
         }
-        return Write(root, plant.Blueprint.Materials, $"NoorVegetation {PlantGenerator.Version}", plant.Name);
+        return Write(root, plant.Blueprint.Materials, $"NoorVegetation {PlantGenerator.Version}", plant.Name, embedTextures);
     }
 
     /// <summary>Collision as convex prisms, one node each.</summary>
@@ -119,7 +122,7 @@ public static class GlbWriter
         return m;
     }
 
-    public static byte[] Write(GlbNode root, IReadOnlyDictionary<string, MaterialDef> materialDefs, string generator, string sceneName)
+    public static byte[] Write(GlbNode root, IReadOnlyDictionary<string, MaterialDef> materialDefs, string generator, string sceneName, bool embedTextures = true)
     {
         var bin = new MemoryStream();
         var bufferViews = new List<object>();
@@ -129,6 +132,20 @@ public static class GlbWriter
         var children = new List<List<int>>();
         var materials = new List<object>();
         var materialIndex = new Dictionary<string, int>();
+        var images = new List<object>();
+        var textures = new List<object>();
+        var textureIndex = new Dictionary<string, int>();
+
+        int Texture(string name)
+        {
+            if (textureIndex.TryGetValue(name, out var t)) return t;
+            images.Add(embedTextures
+                ? new Dictionary<string, object> { ["bufferView"] = View(NoorVegetation.Texture.Atlas.Png(name), null), ["mimeType"] = "image/png", ["name"] = name }
+                : new Dictionary<string, object> { ["uri"] = TextureFile(name), ["name"] = name });
+            // sampler 0 clamps (the atlas), sampler 1 repeats (the bark tile)
+            textures.Add(new Dictionary<string, object> { ["sampler"] = name == "bark" ? 1 : 0, ["source"] = images.Count - 1 });
+            return textureIndex[name] = textures.Count - 1;
+        }
 
         int View(byte[] data, int? target)
         {
@@ -164,7 +181,14 @@ public static class GlbWriter
                     ["roughnessFactor"] = d.Roughness,
                 },
             };
-            if (d.Alpha < 1f) mat["alphaMode"] = "BLEND";
+            if (d.Texture is { } tex)
+                ((Dictionary<string, object>)mat["pbrMetallicRoughness"])["baseColorTexture"] = new Dictionary<string, object> { ["index"] = Texture(tex) };
+            if (d.Cutout)
+            {
+                mat["alphaMode"] = "MASK";
+                mat["alphaCutoff"] = 0.45f;
+            }
+            else if (d.Alpha < 1f) mat["alphaMode"] = "BLEND";
             if (d.DoubleSided) mat["doubleSided"] = true;
             materials.Add(mat);
             return materialIndex[role] = materials.Count - 1;
@@ -258,6 +282,16 @@ public static class GlbWriter
             ["bufferViews"] = bufferViews,
             ["buffers"] = new[] { new { byteLength = (int)bin.Length } },
         };
+        if (images.Count > 0)
+        {
+            gltf["images"] = images;
+            gltf["textures"] = textures;
+            gltf["samplers"] = new[]
+            {
+                new Dictionary<string, object> { ["magFilter"] = 9729, ["minFilter"] = 9987, ["wrapS"] = 33071, ["wrapT"] = 33071 },
+                new Dictionary<string, object> { ["magFilter"] = 9729, ["minFilter"] = 9987, ["wrapS"] = 10497, ["wrapT"] = 10497 },
+            };
+        }
         if (meshes.Count == 0) { gltf.Remove("meshes"); gltf.Remove("materials"); gltf.Remove("accessors"); gltf.Remove("bufferViews"); gltf.Remove("buffers"); }
 
         var json = JsonSerializer.SerializeToUtf8Bytes(gltf);

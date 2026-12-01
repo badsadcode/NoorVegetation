@@ -18,15 +18,19 @@ internal static class Program
           generate --species oak --seed 42       one plant -> out/<species>_<seed>.glb (+ lod1, lod2, collision, recipe, metadata, validation)
           gallery  --count 4                     every species (or --category / --species a,b), several seeds each
           recipe   <file.recipe.json>            rebuild a plant from its recipe
+          textures --out dir                     write the foliage atlas and bark tile as PNGs (greyscale + alpha; tinted by material colour)
           stress   --count 500                   generate and validate lots of random plants, report failures and timings
 
         Options
           --species <id>        see `list`                    --seed <n>              (default 1)
           --season spring|summer|autumn|winter|dry            --style lowpoly|soft    (default lowpoly)
+          --mode cards|mesh     cards = alpha-textured planes for foliage (light, default); mesh = modelled foliage geometry
           --height <metres>     (default: from species range, seed and age)
           --age young|mature|old|auto                         --density low|medium|high|auto
           --stage-seed plan=3,structure=5,foliage=2,look=9    reroll one stage only
           --name <name>         file and node name            --out <dir>             (default out)
+          --external-textures   (generate) share foliage_atlas.png / bark_tile.png next to the GLBs instead of embedding them
+          --embed-textures      (gallery) embed textures in every GLB (gallery shares them by default)
           --no-lods             skip the LOD and extra files  --category tree|bush|grass|flower|aquatic|desert|other
         """;
 
@@ -48,6 +52,7 @@ internal static class Program
                 "gallery" => Gallery(opts),
                 "recipe" => FromRecipe(opts),
                 "stress" => Stress(opts),
+                "textures" => Textures(opts),
                 _ => Fail($"Unknown command '{cmd}'.\n\n{Usage}"),
             };
         }
@@ -55,6 +60,16 @@ internal static class Program
         {
             return Fail(e.Message);
         }
+    }
+
+    private static int Textures(Options o)
+    {
+        var dir = o.Get("out") ?? "out/textures";
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "foliage_atlas.png"), Texture.Atlas.AtlasPng);
+        File.WriteAllBytes(Path.Combine(dir, "bark_tile.png"), Texture.Atlas.BarkPng);
+        Console.WriteLine($"wrote foliage_atlas.png ({Texture.Atlas.Width}x{Texture.Atlas.Height}, tiles: {string.Join(", ", Texture.Atlas.TileNames)}) and bark_tile.png to {dir}");
+        return 0;
     }
 
     private static int Fail(string message)
@@ -83,6 +98,7 @@ internal static class Program
             Seed = seed ?? o.GetU64("seed", 1),
             Season = o.Get("season") ?? "summer",
             Style = o.Get("style") ?? "lowpoly",
+            Mode = o.Get("mode") ?? "cards",
             Height = o.GetF("height", 0f),
             Age = o.Get("age") ?? "auto",
             Density = o.Get("density") ?? "auto",
@@ -110,7 +126,7 @@ internal static class Program
         var recipe = RecipeFrom(o);
         var plant = PlantGenerator.Generate(recipe);
         var dir = o.Get("out") ?? "out";
-        var stem = PlantFiles.Write(plant, dir, !o.Has("no-lods"));
+        var stem = PlantFiles.Write(plant, dir, !o.Has("no-lods"), o.Has("external-textures"));
         var rep = PlantValidator.Validate(plant);
         Console.WriteLine(Summary(plant, rep));
         foreach (var i in rep.Issues) Console.WriteLine($"  {i.Severity}: {i.Message}");
@@ -124,7 +140,7 @@ internal static class Program
         var recipe = PlantFiles.ReadRecipe(File.ReadAllText(file));
         if (o.Get("name") is { } n) recipe.Name = n;
         var plant = PlantGenerator.Generate(recipe);
-        var stem = PlantFiles.Write(plant, o.Get("out") ?? "out", !o.Has("no-lods"));
+        var stem = PlantFiles.Write(plant, o.Get("out") ?? "out", !o.Has("no-lods"), o.Has("external-textures"));
         var rep = PlantValidator.Validate(plant);
         Console.WriteLine(Summary(plant, rep));
         Console.WriteLine($"wrote {stem}.*");
@@ -156,7 +172,7 @@ internal static class Program
                 var recipe = RecipeFrom(o, s.Id, seed0 + (ulong)i);
                 recipe.Name = $"{s.Id}_{recipe.Seed:0000}";
                 var plant = PlantGenerator.Generate(recipe);
-                PlantFiles.Write(plant, dir, !o.Has("no-lods"));
+                PlantFiles.Write(plant, dir, !o.Has("no-lods"), !o.Has("embed-textures"));
                 var rep = PlantValidator.Validate(plant);
                 Console.WriteLine(Summary(plant, rep));
                 foreach (var issue in rep.Issues) Console.WriteLine($"    {issue.Severity}: {issue.Message}");
@@ -190,6 +206,7 @@ internal static class Program
                 Seed = rng.NextU64() % 1_000_000,
                 Season = rng.Pick(Seasons.All),
                 Style = rng.Chance(0.8) ? "lowpoly" : "soft",
+                Mode = rng.Chance(0.75) ? "cards" : "mesh",
                 Age = rng.Pick(ages),
                 Density = rng.Pick(densities),
             };

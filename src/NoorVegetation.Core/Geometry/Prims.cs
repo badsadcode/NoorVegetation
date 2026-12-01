@@ -1,4 +1,5 @@
 using System.Numerics;
+using NoorVegetation.Texture;
 
 namespace NoorVegetation.Geometry;
 
@@ -155,6 +156,10 @@ public static class Prims
         var nrm = Vector3.Normalize(Vector3.Cross(tangents[0], refAxis));
         var ring = new int[n][];
         var arc = 0f;
+        var maxR = radii.Max();
+        // bark texture tiles around the tube a whole number of times so texels stay roughly square
+        var uTiles = Math.Max(1, (int)MathF.Round(2f * MathF.PI * maxR / 0.45f));
+        var vPerMetre = uTiles / (2f * MathF.PI * MathF.Max(maxR, 0.002f));
         for (var i = 0; i < n; i++)
         {
             if (i > 0) arc += Vector3.Distance(pts[i], pts[i - 1]);
@@ -169,11 +174,13 @@ public static class Prims
             {
                 var ang = k % sides * 2f * MathF.PI / sides;
                 var radial = nrm * MathF.Cos(ang) + bin * MathF.Sin(ang);
+                var vp = pts[i] + radial * r;
+                if (vp.Y < c.Floor && pts[i].Y < r * 2f + 0.05f) vp.Y = c.Floor; // a leaning trunk is planted, not sunk into the ground
                 ring[i][k] = m.Add(new Vert
                 {
-                    P = pts[i] + radial * r,
+                    P = vp,
                     N = radial,
-                    Uv = new Vector2((float)k / sides, arc * vScale),
+                    Uv = new Vector2((float)k / sides * uTiles, arc * vPerMetre),
                     Sway = c.SwayAt(pts[i].Y) * swayMul,
                     Phase = phase,
                     Tint = tint * var * ao,
@@ -398,6 +405,134 @@ public static class Prims
                 if (tip.Y < c.Floor && baseP.Y >= c.Floor - 0.001f) tip.Y = c.Floor;
                 Vert V(Vector3 p, float u, float v) => new() { P = p, N = Vector3.UnitY, Uv = new Vector2(u, v), Sway = MathF.Pow(t, 1.3f) * swayMul, Phase = phase, Tint = tintHere };
                 c.Mesh.Tri(leafRole, V(p0, 0, 0), V(p1, 0, 1), V(tip, 1, 0.5f), c.Flat, Vector3.UnitY);
+            }
+        }
+    }
+
+    private static float Hash(uint seed, int i, int k) => Noise.Hash(new Vector3(i, k, seed & 0xFFFF), seed);
+
+    /// <summary>
+    /// Alpha-textured planes standing in for a lump of foliage: sprigs radiating outwards from the lump's middle, each a
+    /// quad of the atlas tile. Normals point away from the lump's centre (soft, rounded lighting even though the
+    /// geometry is flat). Fewer, bigger cards at lower LODs.
+    /// </summary>
+    public static void Cards(Ctx c, string role, int tile, Vector3 center, Vector3 radii, Quaternion rot, int count, uint seed,
+        Vector3 tint, float phase, float floorY = float.NegativeInfinity, float swayMul = 1f, float size = 1.9f, float ao = 0.3f)
+    {
+        var n = c.Lod == 0 ? count : c.Lod == 1 ? Math.Max(3, (int)MathF.Ceiling(count * 0.5f)) : Math.Max(2, (int)MathF.Ceiling(count * 0.3f));
+        var s = (radii.X + radii.Z) * 0.5f * size * (1f + 0.3f * c.Lod);
+        var m = c.Mesh;
+        var safe = Vector3.Max(radii, new Vector3(1e-3f));
+        for (var i = 0; i < n; i++)
+        {
+            var y = 1f - 2f * (i + 0.5f) / n;
+            var rad = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
+            var th = i * 2.39996f + Hash(seed, i, 0) * 1.5f;
+            var d = new Vector3(MathF.Cos(th) * rad, y, MathF.Sin(th) * rad);
+            var pos = center + Vector3.Transform(d * radii * 0.5f, rot);
+            var up = Vector3.Normalize(Vector3.Transform(d, rot));
+            var side0 = Vector3.Cross(up, Vector3.UnitY);
+            if (side0.LengthSquared() < 0.05f) side0 = Vector3.Cross(up, Vector3.UnitX);
+            side0 = Vector3.Normalize(side0);
+            var side = Vector3.Transform(side0, Quaternion.CreateFromAxisAngle(up, Hash(seed, i, 1) * 6.2832f));
+            up = Vector3.Normalize(Vector3.Transform(up, Quaternion.CreateFromAxisAngle(side, (Hash(seed, i, 2) - 0.5f) * 0.9f)));
+            var half = s * 0.5f;
+            var baseP = pos - up * half * 0.45f;
+            Span<Vector3> corner = [baseP - side * half, baseP + side * half, baseP + side * half + up * s, baseP - side * half + up * s];
+            Span<Vector2> uv = [Atlas.Uv(tile, 0, 0), Atlas.Uv(tile, 1, 0), Atlas.Uv(tile, 1, 1), Atlas.Uv(tile, 0, 1)];
+            Span<int> idx = stackalloc int[4];
+            for (var k = 0; k < 4; k++)
+            {
+                var p = corner[k];
+                if (p.Y < floorY) p.Y = floorY;
+                var nrm = Vector3.Normalize(Vector3.Normalize((p - center) / safe) + new Vector3(0, 0.35f, 0));
+                idx[k] = m.Add(new Vert
+                {
+                    P = p, N = nrm, Uv = uv[k], Sway = c.SwayAt(p.Y) * swayMul, Phase = phase,
+                    Tint = tint * (1f - ao + ao * (nrm.Y * 0.5f + 0.5f)) * (k < 2 ? 0.9f : 1f),
+                });
+            }
+            m.TriBoth(role, idx[0], idx[1], idx[2]);
+            m.TriBoth(role, idx[0], idx[2], idx[3]);
+        }
+    }
+
+    /// <summary>A curved strip of atlas tile (palm or fern frond, grass clump card): base at <paramref name="baseP"/>,
+    /// arching under <paramref name="droop"/>, the tile's base at the strip's start and its tip at the end.</summary>
+    public static void Strip(Ctx c, string role, int tile, Vector3 baseP, float azimuth, float elevation, float length, float width,
+        float droop, Vector3 tint, float phase, float swayMul = 1f, int segs = 5, float fold = 0f)
+    {
+        segs = Math.Max(c.Lod >= 2 ? 2 : 3, segs - c.Lod);
+        var useFold = fold > 0f && c.Lod < 2;
+        var dir = new Vector3(MathF.Cos(elevation) * MathF.Cos(azimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(azimuth));
+        var side0 = new Vector3(-MathF.Sin(azimuth), 0, MathF.Cos(azimuth));
+        var m = c.Mesh;
+        Vector3 Pt(float t)
+        {
+            var q = baseP + dir * length * t + new Vector3(0, -1, 0) * droop * length * t * t;
+            if (q.Y < c.Floor && baseP.Y >= c.Floor - 0.001f) q.Y = c.Floor;
+            return q;
+        }
+        var rows = new List<int[]>();
+        for (var i = 0; i <= segs; i++)
+        {
+            var t = (float)i / segs;
+            var p = Pt(t);
+            var tan = Vector3.Normalize(Pt(MathF.Min(t + 0.02f, 1f)) - Pt(MathF.Max(t - 0.02f, 0f)));
+            var s = side0 - tan * Vector3.Dot(side0, tan);
+            s = s.LengthSquared() < 1e-9f ? Vector3.UnitX : Vector3.Normalize(s);
+            var face = Vector3.Cross(tan, s);
+            if (face.Y < 0) face = -face;
+            var nrm = Vector3.Normalize(face * 0.4f + Vector3.UnitY * 0.9f);
+            var tt = tint * (0.7f + 0.3f * t);
+            var sway = MathF.Pow(t, 1.5f) * swayMul;
+            Vert V(Vector3 pos, float u) => new() { P = pos, N = nrm, Uv = Atlas.Uv(tile, u, t), Sway = sway, Phase = phase, Tint = tt };
+            if (useFold)
+            {
+                // an inverted V (ridge along the midrib) so the frond stays visible from every side
+                rows.Add([m.Add(V(p - s * width * 0.5f, 0)), m.Add(V(p + face * width * fold, 0.5f)), m.Add(V(p + s * width * 0.5f, 1))]);
+            }
+            else rows.Add([m.Add(V(p - s * width * 0.5f, 0)), m.Add(V(p + s * width * 0.5f, 1))]);
+        }
+        for (var i = 0; i < segs; i++)
+            for (var k = 0; k + 1 < rows[i].Length; k++)
+            {
+                m.TriBoth(role, rows[i][k], rows[i][k + 1], rows[i + 1][k + 1]);
+                m.TriBoth(role, rows[i][k], rows[i + 1][k + 1], rows[i + 1][k]);
+            }
+    }
+
+    /// <summary>A conifer tier made of needle-spray cards radiating from the trunk and drooping outwards.</summary>
+    public static void Tier(Ctx c, string role, int tile, Vector3 rimCenter, float radius, float height, float droop, int count,
+        float rotate, uint seed, Vector3 tint, float phase, float swayMul = 1f)
+    {
+        var k = c.Lod == 0 ? count : c.Lod == 1 ? Math.Max(5, count - 3) : Math.Max(4, count - 5);
+        var m = c.Mesh;
+        var w = MathF.Max(2f * MathF.PI * radius / k * 1.6f, radius * 0.5f) * (1f + 0.1f * c.Lod);
+        for (var i = 0; i < k; i++)
+        {
+            var ang = rotate + i * 2f * MathF.PI / k + (Hash(seed, i, 0) - 0.5f) * 0.3f;
+            var radial = new Vector3(MathF.Cos(ang), 0, MathF.Sin(ang));
+            var side = new Vector3(-MathF.Sin(ang), 0, MathF.Cos(ang));
+            var len = radius * (0.95f + 0.2f * Hash(seed, i, 1));
+            var inner = rimCenter + radial * radius * 0.04f + new Vector3(0, height * 0.55f, 0);
+                        var outer = rimCenter + radial * len + new Vector3(0, -droop, 0);
+            Vector3[] centres = [inner, outer];
+            var nrm = Vector3.Normalize(Vector3.UnitY * 0.9f + radial * 0.45f);
+            var rows = new List<(int l, int r)>();
+            for (var j = 0; j < 2; j++)
+            {
+                var t = j;
+                var tt = tint * (0.62f + 0.43f * t);
+                var sway = c.SwayAt(centres[j].Y) * swayMul;
+                var l = m.Add(new Vert { P = centres[j] - side * w * 0.5f, N = nrm, Uv = Atlas.Uv(tile, 0, t), Sway = sway, Phase = phase, Tint = tt });
+                var r = m.Add(new Vert { P = centres[j] + side * w * 0.5f, N = nrm, Uv = Atlas.Uv(tile, 1, t), Sway = sway, Phase = phase, Tint = tt });
+                rows.Add((l, r));
+            }
+            for (var j = 0; j < 1; j++)
+            {
+                m.TriBoth(role, rows[j].l, rows[j].r, rows[j + 1].r);
+                m.TriBoth(role, rows[j].l, rows[j + 1].r, rows[j + 1].l);
             }
         }
     }

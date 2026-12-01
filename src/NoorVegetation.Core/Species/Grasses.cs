@@ -12,6 +12,21 @@ public static class Grasses
     internal static void Tuft(Blueprint b, Plan p, Vector3 at, float h, int blades, float spread, string part = "blades", float width = 1f)
     {
         var f = p.Foliage;
+        if (p.Cards)
+        {
+            // a few crossed cards of the grass-clump tile instead of individual blades
+            var cards = Math.Clamp(blades / 8, 3, 6);
+            var yaw0 = f.Range(0, 3.14f);
+            for (var i = 0; i < cards; i++)
+            {
+                var az = yaw0 + i * MathF.PI / cards + f.Range(-0.15f, 0.15f);
+                var off = new Vector3(f.Range(-1f, 1f), 0, f.Range(-1f, 1f)) * spread * 0.4f;
+                var hh = h * f.Range(0.85f, 1.1f);
+                b.Strip(part, "grass_card", Texture.Atlas.Grass, at + off, az, Kit.Rad(f.Range(84f, 89f)), hh, hh * 1.05f * width, f.Range(0.04f, 0.18f),
+                    Col.Tint(f, 0.14f), f.Range(0, 1), i < 2 ? 2 : i == 2 ? 1 : 0, segs: 4);
+            }
+            return;
+        }
         for (var i = 0; i < blades; i++)
         {
             var az = f.Range(0, 6.28f);
@@ -52,10 +67,10 @@ public static class Grasses
                 var baseP = new Vector3(MathF.Cos(az) * d, 0, MathF.Sin(az) * d);
                 var top = baseP + new Vector3(MathF.Cos(az) * tilt * H, H * f.Range(0.85f, 1.1f), MathF.Sin(az) * tilt * H);
                 Vector3[] pts = [baseP, Vector3.Lerp(baseP, top, 0.5f) + new Vector3(0, 0.01f, 0), top];
-                b.Stem("blades", "grain_stem", pts, [0.004f, 0.0035f, 0.0025f], 3, Vector3.One, 1, swayMul: 1f);
+                b.Stem("blades", "grain_stem", pts, [0.004f, 0.0035f, 0.0025f], 3, Vector3.One, i % 2 == 0 ? 1 : 0, swayMul: 1f);
                 var dir = Vector3.Normalize(top - baseP);
                 var rot = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, dir) + new Vector3(1e-4f)), MathF.Acos(Math.Clamp(dir.Y, -1f, 1f)));
-                b.Blob("seeds", "grain", top + dir * H * 0.05f, new Vector3(H * 0.014f, H * 0.07f, H * 0.014f), rot, 0, 0.05f, (uint)i, Col.Tint(f, 0.1f), 0.5f, 1, swayMul: 1f, ao: 0f);
+                b.Blob("seeds", "grain", top + dir * H * 0.05f, new Vector3(H * 0.014f, H * 0.07f, H * 0.014f), rot, 0, 0.05f, (uint)i, Col.Tint(f, 0.1f), 0.5f, i % 2 == 0 ? 1 : 0, swayMul: 1f, ao: 0f);
             }
         b.Mat("grain_stem", Palette.Grass(p) * new Vector3(1.2f, 1.1f, 0.8f), 0.8f);
         b.Mark("base", "base", Vector3.Zero, Vector3.UnitY, H * 0.2f);

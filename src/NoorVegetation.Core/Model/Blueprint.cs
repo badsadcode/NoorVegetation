@@ -5,7 +5,8 @@ using NoorVegetation.Geometry;
 namespace NoorVegetation.Model;
 
 /// <summary>One replaceable glTF material.</summary>
-public sealed record MaterialDef(Vector3 Color, float Roughness = 0.85f, float Metallic = 0f, bool DoubleSided = false, float Alpha = 1f);
+public sealed record MaterialDef(Vector3 Color, float Roughness = 0.85f, float Metallic = 0f, bool DoubleSided = false, float Alpha = 1f,
+    string? Texture = null, bool Cutout = false);
 
 /// <summary>A functional marker (empty node): harvest points, shelter, waterline, ...</summary>
 public sealed record Marker(string Id, string Kind, Vector3 Position, Vector3 Direction, float Radius);
@@ -33,8 +34,48 @@ public sealed class Blueprint
     /// <summary>Added by a species when it has no mesh at all in some season (a bare winter stalk still has a mesh).</summary>
     public void Add(string part, int maxLod, Action<Ctx> build) => Items.Add(new Item(part, maxLod, build));
 
+    /// <summary>Roles drawn with alpha-cut atlas cards (their materials get the foliage atlas, cut-out and double-sided).</summary>
+    public HashSet<string> CardRoles { get; } = [];
+
     public void Mat(string role, Vector3 color, float roughness = 0.85f, bool doubleSided = false, float metallic = 0f)
         => Materials[role] = new MaterialDef(color, roughness, metallic, doubleSided);
+
+    private void Textured(string role) => CardRoles.Add(role);
+
+    /// <summary>Called once after the species has built: gives card materials the atlas and bark materials the bark tile.</summary>
+    public void Finish()
+    {
+        foreach (var role in CardRoles.ToList())
+        {
+            // a card role like "grass_card" borrows the colour of its plain role ("grass") so blades and cards can share a plant
+            if (!Materials.ContainsKey(role) && role.EndsWith("_card") && Materials.TryGetValue(role[..^5], out var baseMat)) Materials[role] = baseMat;
+            if (!Materials.TryGetValue(role, out var m)) continue;
+            // the atlas is a mid grey so detail shows: lift the colour. Cards carry their own back faces, so the material is single sided
+            Materials[role] = m with { Color = Vector3.Min(m.Color * 1.6f, Vector3.One), Texture = "atlas", Cutout = true, DoubleSided = false, Roughness = MathF.Max(m.Roughness, 0.8f) };
+        }
+        if (Materials.TryGetValue("bark", out var bark)) Materials["bark"] = bark with { Texture = "bark" };
+    }
+
+    public void Cards(string part, string role, int tile, Vector3 center, Vector3 radii, Quaternion rot, int count, uint seed, Vector3 tint,
+        float phase, int maxLod = 2, float floorY = float.NegativeInfinity, float swayMul = 1f, float size = 1.9f, float ao = 0.3f)
+    {
+        Textured(role);
+        Add(part, maxLod, c => Prims.Cards(c, role, tile, center, radii, rot, count, seed, tint, phase, floorY, swayMul, size, ao));
+    }
+
+    public void Strip(string part, string role, int tile, Vector3 baseP, float azimuth, float elevation, float length, float width, float droop,
+        Vector3 tint, float phase, int maxLod = 2, float swayMul = 1f, int segs = 5, float fold = 0f)
+    {
+        Textured(role);
+        Add(part, maxLod, c => Prims.Strip(c, role, tile, baseP, azimuth, elevation, length, width, droop, tint, phase, swayMul, segs, fold));
+    }
+
+    public void Tier(string part, string role, int tile, Vector3 rimCenter, float radius, float height, float droop, int count, float rotate,
+        uint seed, Vector3 tint, float phase, int maxLod = 2, float swayMul = 1f)
+    {
+        Textured(role);
+        Add(part, maxLod, c => Prims.Tier(c, role, tile, rimCenter, radius, height, droop, count, rotate, seed, tint, phase, swayMul));
+    }
 
     public void Mark(string id, string kind, Vector3 pos, Vector3? dir = null, float radius = 0.1f)
         => Markers.Add(new Marker(id, kind, pos, dir ?? Vector3.UnitY, radius));

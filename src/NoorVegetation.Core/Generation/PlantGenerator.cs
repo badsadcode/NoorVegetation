@@ -45,7 +45,7 @@ public sealed class Plant
 public static class PlantGenerator
 {
     /// <summary>Bump whenever the same recipe would give a different plant.</summary>
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
     public const int LodCount = 3;
 
     public static readonly string[] Stages = ["plan", "structure", "foliage", "look"];
@@ -57,6 +57,8 @@ public static class PlantGenerator
         if (!Seasons.All.Contains(season)) throw new ArgumentException($"Unknown season '{recipe.Season}'. Known: {string.Join(", ", Seasons.All)}");
         var style = recipe.Style.ToLowerInvariant();
         if (style is not ("lowpoly" or "soft")) throw new ArgumentException($"Unknown style '{recipe.Style}'. Known: lowpoly, soft");
+        var mode = recipe.Mode.ToLowerInvariant();
+        if (mode is not ("cards" or "mesh")) throw new ArgumentException($"Unknown mode '{recipe.Mode}'. Known: cards, mesh");
         ulong SeedFor(string stage) => recipe.StageSeeds.TryGetValue(stage, out var s) ? s : recipe.Seed;
 
         var pr = Rng.Stream(SeedFor("plan"), "plan");
@@ -89,6 +91,7 @@ public static class PlantGenerator
             Density = density,
             Season = season,
             Flat = style == "lowpoly",
+            Cards = mode == "cards",
             Structure = Rng.Stream(SeedFor("structure"), "structure"),
             Foliage = Rng.Stream(SeedFor("foliage"), "foliage"),
             Look = Rng.Stream(SeedFor("look"), "look"),
@@ -100,6 +103,7 @@ public static class PlantGenerator
         var plan = Resolve(recipe);
         var bp = new Blueprint();
         plan.Species.Build(bp, plan);
+        bp.Finish();
         var lods = new PlantMesh[LodCount];
         for (var l = 0; l < LodCount; l++) lods[l] = MeshAt(bp, plan, l);
         return new Plant { Recipe = recipe, Plan = plan, Blueprint = bp, Lods = lods };

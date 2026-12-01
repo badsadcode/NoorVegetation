@@ -116,6 +116,7 @@ public static class Trees
         b.Mat("wood_cut", Palette.CutWood(p), 0.9f);
         var leaf = Palette.Leaf(p) * new Vector3(1.1f, 1.15f, 0.95f);
         b.Mat("leaf", leaf, 0.7f, doubleSided: true);
+        b.Mat("leaf_strand", leaf, 0.7f, doubleSided: true);
         var trunkR = H * 0.034f * p.Girth;
         var L0 = H * 0.3f;
         var spec = new BranchSpec
@@ -136,7 +137,7 @@ public static class Trees
                 var len = H * f.Range(0.28f, 0.5f) * (br.Pts[idx].Y > H * 0.2f ? 1f : 0.5f);
                 len = MathF.Min(len, br.Pts[idx].Y - 0.15f);
                 if (len < 0.4f) continue;
-                b.Blade("foliage", "leaf", br.Pts[idx], f.Range(0, 6.28f), Kit.Rad(f.Range(-88f, -78f)), len, H * 0.01f * f.Range(0.8f, 1.4f) + 0.03f, 0f,
+                b.Blade("foliage", "leaf_strand", br.Pts[idx], f.Range(0, 6.28f), Kit.Rad(f.Range(-88f, -78f)), len, H * 0.01f * f.Range(0.8f, 1.4f) + 0.03f, 0f,
                     Col.Tint(f, 0.12f), f.Range(0, 1), maxLod: 1, wave: 0.05f, waveFreq: f.Range(3f, 6f), wavePhase: f.Range(0, 6f), segs: 5, endWidth: 0.4f);
             }
             if (br.Level == 2)
@@ -286,6 +287,13 @@ public static class Trees
             var droop = rad * 0.16f;
             var rr = rad;
             var ii = i;
+            if (p.Cards)
+            {
+                b.Tier("foliage", "needle", Texture.Atlas.Needle, new Vector3(0, y, 0), rr * 1.05f, h, droop, 7, rot, seed + (uint)ii, tint, 0.3f + 0.05f * ii);
+                if (i < tiers - 1)
+                    b.Tier("foliage", "needle", Texture.Atlas.Needle, new Vector3(0, y + spacing * 0.5f, 0), rr * 0.72f, h * 0.9f, droop * 0.7f, 5, rot + 0.5f, seed + 99u + (uint)ii, tint * 0.92f, 0.6f, maxLod: 0);
+                continue;
+            }
             b.Add("foliage", 2, c => Prims.Skirt(c, "needle", new Vector3(0, y, 0), rr, h, droop, 12, 0.1f, rot, seed + (uint)ii, tint, 0.3f + 0.05f * ii));
             if (i < tiers - 1)
             {
@@ -337,6 +345,11 @@ public static class Trees
             var droop = Kit.Lerp(0.25f, 0.9f, t);
             var tint = Col.Tint(p.Foliage, 0.12f);
             var seg = i;
+            if (p.Cards)
+            {
+                b.Strip("foliage", "frond", Texture.Atlas.Palm, top, az, el, len, len * 0.62f, droop, tint, 0.2f * (seg % 3), 2, segs: 5, fold: 0.18f);
+                continue;
+            }
             b.Add("foliage", 2, c => Prims.Frond(c, "frond", "frond_stem", top, az, el, len, len * 0.3f, droop, 18, 0.55f, tint, 0.85f, 0.2f * (seg % 3)));
         }
         var cc = top + new Vector3(0, -flen * 0.1f, 0);

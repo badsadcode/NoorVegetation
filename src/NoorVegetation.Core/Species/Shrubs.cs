@@ -180,6 +180,11 @@ public static class Shrubs
             var len = H * Kit.Lerp(0.95f, 1.3f, t) * r.Range(0.9f, 1.1f);
             var tint = Col.Tint(p.Foliage, 0.14f);
             var k = i;
+            if (p.Cards)
+            {
+                b.Strip("foliage", "frond", Texture.Atlas.Fern, new Vector3(0, H * 0.04f, 0), az, el, len, len * 0.5f, Kit.Lerp(0.35f, 0.75f, t), tint, 0.1f * (k % 5), 2, segs: 4, fold: 0.15f);
+                continue;
+            }
             b.Add("foliage", 2, c => Prims.Frond(c, "frond", "frond_stem", new Vector3(0, H * 0.04f, 0), az, el, len, len * 0.2f, Kit.Lerp(0.35f, 0.75f, t), 16, 0.3f, tint, 0.8f, 1f, 0.55f));
         }
         b.Collide("body", Vector3.Zero, new Vector3(0, H * 0.4f, 0), H * 0.3f, H * 0.3f);

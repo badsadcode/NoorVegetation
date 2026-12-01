@@ -73,6 +73,17 @@ public sealed class Mesh
         Tri(role, a, b, c);
     }
 
+    /// <summary>A card: the front face (winding agrees with the normals) plus a back face reusing the same vertices, so both
+    /// sides are lit by the same normals. Pair with a single-sided material.</summary>
+    public void TriBoth(string role, int a, int b, int c)
+    {
+        var n = Vector3.Cross(Positions[b] - Positions[a], Positions[c] - Positions[a]);
+        if (n.LengthSquared() < 1e-14f) return;
+        if (Vector3.Dot(n, Normals[a] + Normals[b] + Normals[c]) < 0) (b, c) = (c, b);
+        Tri(role, a, b, c);
+        Tri(role, a, c, b);
+    }
+
     /// <summary>
     /// Adds a triangle. <paramref name="outward"/> (a direction the face should look towards) fixes the winding.
     /// When <paramref name="flat"/> the three vertices get the face normal, otherwise their own normals are kept

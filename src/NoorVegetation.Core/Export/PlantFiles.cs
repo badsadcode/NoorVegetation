@@ -23,6 +23,7 @@ public static class PlantFiles
         seed = r.Seed,
         season = r.Season,
         style = r.Style,
+        mode = r.Mode,
         height = r.Height,
         age = r.Age,
         density = r.Density,
@@ -39,6 +40,8 @@ public static class PlantFiles
         if (e.TryGetProperty("seed", out var sd)) r.Seed = sd.GetUInt64();
         if (e.TryGetProperty("season", out var se)) r.Season = se.GetString() ?? r.Season;
         if (e.TryGetProperty("style", out var st)) r.Style = st.GetString() ?? r.Style;
+        r.Mode = "mesh"; // recipes from 0.1.0 predate cards mode
+        if (e.TryGetProperty("mode", out var mo)) r.Mode = mo.GetString() ?? r.Mode;
         if (e.TryGetProperty("height", out var h)) r.Height = h.GetSingle();
         if (e.TryGetProperty("age", out var ag)) r.Age = ag.GetString() ?? r.Age;
         if (e.TryGetProperty("density", out var de)) r.Density = de.GetString() ?? r.Density;
@@ -66,6 +69,8 @@ public static class PlantFiles
             seed = plant.Recipe.Seed,
             season = plant.Plan.Season,
             style = plant.Recipe.Style,
+            mode = plant.Recipe.Mode,
+            textures = bp.Materials.Values.Where(m => m.Texture != null).Select(m => m.Texture).Distinct(),
             age = MathF.Round(plant.Plan.Age, 3),
             density = MathF.Round(plant.Plan.Density, 3),
             planned_height = MathF.Round(plant.Plan.Height, 3),
@@ -89,16 +94,20 @@ public static class PlantFiles
         };
     }
 
-    public static string Write(Plant plant, string dir, bool lods = true)
+    public static string Write(Plant plant, string dir, bool lods = true, bool externalTextures = false)
     {
         Directory.CreateDirectory(dir);
         var stem = Path.Combine(dir, plant.Name);
         var report = PlantValidator.Validate(plant);
-        File.WriteAllBytes(stem + ".glb", GlbWriter.WritePlant(plant, 0));
+        var embed = !externalTextures;
+        if (externalTextures)
+            foreach (var tex in plant.Blueprint.Materials.Values.Select(m => m.Texture).OfType<string>().Distinct())
+                File.WriteAllBytes(Path.Combine(dir, GlbWriter.TextureFile(tex)), Texture.Atlas.Png(tex));
+        File.WriteAllBytes(stem + ".glb", GlbWriter.WritePlant(plant, 0, embedTextures: embed));
         if (lods)
         {
-            File.WriteAllBytes(stem + ".lod1.glb", GlbWriter.WritePlant(plant, 1, markers: false));
-            File.WriteAllBytes(stem + ".lod2.glb", GlbWriter.WritePlant(plant, 2, markers: false));
+            File.WriteAllBytes(stem + ".lod1.glb", GlbWriter.WritePlant(plant, 1, markers: false, embedTextures: embed));
+            File.WriteAllBytes(stem + ".lod2.glb", GlbWriter.WritePlant(plant, 2, markers: false, embedTextures: embed));
         }
         if (plant.Blueprint.Colliders.Count > 0) File.WriteAllBytes(stem + ".collision.glb", GlbWriter.WriteCollision(plant));
         File.WriteAllText(stem + ".recipe.json", JsonSerializer.Serialize(RecipeObject(plant.Recipe), Json));

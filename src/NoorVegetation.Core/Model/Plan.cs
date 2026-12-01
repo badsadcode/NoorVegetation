@@ -20,6 +20,9 @@ public sealed class Recipe
     /// <summary>lowpoly (faceted foliage) | soft (smooth normals everywhere).</summary>
     public string Style { get; set; } = "lowpoly";
 
+    /// <summary>cards (alpha-textured planes for foliage: light) | mesh (modelled foliage geometry: no textures).</summary>
+    public string Mode { get; set; } = "cards";
+
     /// <summary>Height in metres; 0 = chosen from the species range and the seed.</summary>
     public float Height { get; set; }
 
@@ -38,7 +41,7 @@ public sealed class Recipe
     public Recipe Clone() => new()
     {
         Species = Species, Seed = Seed, Season = Season, Style = Style, Height = Height, Age = Age,
-        Density = Density, StageSeeds = new(StageSeeds), Name = Name,
+        Density = Density, StageSeeds = new(StageSeeds), Name = Name, Mode = Mode,
     };
 }
 
@@ -56,6 +59,8 @@ public sealed class Plan
     public float Density { get; init; } = 1f;
     public string Season { get; init; } = "summer";
     public bool Flat { get; init; } = true;
+    /// <summary>Foliage is alpha-textured planes (cards) rather than modelled lumps.</summary>
+    public bool Cards { get; init; } = true;
 
     /// <summary>Deciduous plants are bare in winter.</summary>
     public bool Bare => Species.Deciduous && Season == "winter";
